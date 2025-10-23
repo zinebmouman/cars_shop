@@ -1,0 +1,94 @@
+# Supprimez la ligne 'version: "3.9"', elle est obsolète.
+services:
+  # 1. Base de données MariaDB (basé sur votre .properties)
+  mariadb:
+    image: mariadb:10.6
+    container_name: mariadb
+    environment:
+      MARIADB_ROOT_PASSWORD: zineb   # <--- De votre .properties
+      MARIADB_DATABASE: compagnie    # <--- De votre .properties
+    volumes:
+      - mariadb_data:/var/lib/mysql
+    ports:
+      - "3306:3306"
+    networks:
+      - spring-net
+    healthcheck:
+      test: ["CMD", "mariadb-admin", "ping", "-h", "localhost", "-pzineb"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # 2. Backend Spring Boot (demo)
+  app:
+    build:
+      context: ./demo                # <--- CORRIGÉ : Pointeur vers le dossier /demo
+      dockerfile: Dockerfile
+    container_name: app
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mariadb://mariadb:3306/compagnie
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: zineb
+      SERVER_PORT: 8084
+    ports:
+      - "8084:8084"                  # Port de votre .properties
+    networks:
+      - spring-net
+
+  # 3. Frontend React (myapp)
+  frontend:
+    build:
+      context: ./myapp               # <--- CORRIGÉ : Pointeur vers le dossier /myapp
+      dockerfile: Dockerfile
+    container_name: frontend
+    depends_on:
+      - app
+    ports:
+      - "3000:80"                    # Accès via http://localhost:3000
+    networks:
+      - spring-net
+
+  # 4. Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9091:9090"
+    networks:
+      - spring-net
+    depends_on:
+      - app
+
+  # 5. Grafana
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+    ports:
+      - "3001:3000"
+    networks:
+      - spring-net
+    depends_on:
+      - prometheus
+
+networks:
+  spring-net:
+
+volumes:
+  mariadb_data:
+  prometheus_data:
+  grafana_data:
